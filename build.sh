@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-BAKASU_PINNED_REF=""  # KSUN: leave empty, use latest-stable mode
+BAKASU_PINNED_REF="2241696498ce9dd742ce80b52c3ed6cca26e03ea"  # KSUN v1.0.9-era, last with 5.4 support (used by frpunlocking oscar kernel)
 BAKASU_VERSION_MODE="${BAKASU_VERSION_MODE:-pinned}"
 BAKASU_REF="${BAKASU_REF:-}"
 
@@ -151,7 +151,7 @@ PYEOF
     fi
     echo "Latest stable KernelSU-Next release: $BAKASU_REF"
   else
-    BAKASU_VERSION_MODE="latest-stable"
+    BAKASU_REF="$BAKASU_PINNED_REF"
   fi
 fi
 log "3/7 Downloading KernelSU-Next ($BAKASU_REF)"
@@ -240,6 +240,8 @@ if [ "$SUSFS" = 1 ]; then
   fi
   echo "Config OK: KSUN on."
 else
+  grep -qx 'CONFIG_OVERLAY_FS=y' kernel/out/.config || {
+    echo "ERROR: CONFIG_OVERLAY_FS=y missing (KSUN requires it)"; exit 1; }
   grep -qx 'CONFIG_KPROBES=y' kernel/out/.config || {
     echo "ERROR: CONFIG_KPROBES=y missing (KSUN requires it)"; exit 1; }
   echo "Config OK: KernelSU-Next built-in, SUSFS off."

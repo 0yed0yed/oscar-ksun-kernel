@@ -11,8 +11,9 @@ on:
         required: false
         type: choice
         options:
+          - pinned
           - latest-stable
-        default: latest-stable
+        default: pinned
       bakasu_ref:
         description: "Custom KernelSU-Next commit/tag ID (optional, overrides the choice above)"
         required: false
