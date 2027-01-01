@@ -1,0 +1,167 @@
+name: Build KSUN kernel zip (TEST)
+
+# You can start this build yourself any time:
+#   GitHub repo -> Actions tab -> "Build KSUN kernel zip (TEST)" -> Run workflow
+
+on:
+  workflow_dispatch:
+    inputs:
+      bakasu_version:
+        description: "KernelSU-Next version: latest-stable = newest stable release (auto-detected)"
+        required: false
+        type: choice
+        options:
+          - latest-stable
+        default: latest-stable
+      bakasu_ref:
+        description: "Custom KernelSU-Next commit/tag ID (optional, overrides the choice above)"
+        required: false
+        default: ""
+      kernel_branch:
+        description: "LineageOS kernel branch"
+        required: false
+        default: "lineage-24.0"
+      kernel_commit_pin:
+        description: "Exact kernel commit ID. Leave empty: builder auto-detects it from the latest LineageOS build"
+        required: false
+        default: ""
+      build_type:
+        description: "Build type: plain, susfs, or both in one run"
+        required: false
+        type: choice
+        options:
+          - plain
+        default: plain
+      publish_release:
+        description: "Publish a GitHub Release with the ready zip (permanent download page)"
+        required: false
+        type: boolean
+        default: true
+  # No automatic schedule: builds run only when a person starts
+  # them with "Run workflow", so every zip is a deliberate choice.
+
+permissions:
+  contents: write  # write is only for publishing the Release
+
+# One build at a time, so artifacts can never be confused.
+concurrency:
+  group: ksun-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        susfs: ${{ fromJSON(inputs.build_type == 'both' && '[0, 1]' || inputs.build_type == 'susfs' && '[1]' || '[0]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Get the builder files
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flex bison bc libelf-dev libssl-dev cpio lz4 zip unzip file
+
+      # The compiler download is big, so keep it between runs.
+      - name: Cache the compiler
+        uses: actions/cache@v4
+        with:
+          path: work/toolchain
+          key: clang-r596125
+
+      - name: Build the kernel zip
+        id: build
+        env:
+          BAKASU_REF: ${{ inputs.bakasu_ref }}
+          BAKASU_VERSION_MODE: ${{ inputs.bakasu_version }}
+          KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
+          KERNEL_COMMIT_PIN: ${{ inputs.kernel_commit_pin }}
+          SUSFS: ${{ matrix.susfs }}
+        run: |
+          # An empty BAKASU_REF means "use the pinned version in build.sh".
+          if [ -z "$BAKASU_REF" ]; then unset BAKASU_REF; fi
+          bash build.sh
+
+      - name: Upload the flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.zip_name }}
+          path: |
+            out/*.zip
+            out/*.sha256
+            out/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Show exactly what was built
+        run: |
+          {
+            echo "## KernelSU-Next kernel zip (TEST) — what is inside"
+            echo ""
+            echo "| Item | Exact version |"
+            echo "|---|---|"
+            echo "| Zip file | \`${{ steps.build.outputs.zip_name }}\` |"
+            echo "| SHA256 | \`${{ steps.build.outputs.zip_sha256 }}\` |"
+            echo "| LineageOS build it matches | \`${{ steps.build.outputs.los_build }}\` |"
+            echo "| Kernel | \`${{ steps.build.outputs.kernel_release }}\` |"
+            echo "| Kernel commit | \`${{ steps.build.outputs.kernel_commit }}\` |"
+            echo "| KSUN version | \`${{ steps.build.outputs.ksu_version }}\` |"
+            echo "| KSUN commit | \`${{ steps.build.outputs.bakasu_commit }}\` |"
+            echo "| SUSFS | \`${{ steps.build.outputs.susfs_version }}\` |"
+            echo "| Manager app | Must match BakaSU \`${{ steps.build.outputs.ksu_version }}\` (update after flashing) |"
+            echo "| Builder commit | \`${{ github.sha }}\` |"
+            echo ""
+            echo "**Before flashing:** on the phone, Settings → About phone → LineageOS version — its date should match the LineageOS build above. Keep a rescue BakaSU zip/boot.img ready before flashing this TEST kernel."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release with the ready zip
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_NAME: ${{ steps.build.outputs.zip_name }}
+          LOS_BUILD: ${{ steps.build.outputs.los_build }}
+          KERNEL_RELEASE: ${{ steps.build.outputs.kernel_release }}
+          KERNEL_COMMIT: ${{ steps.build.outputs.kernel_commit }}
+          KSU_VERSION: ${{ steps.build.outputs.ksu_version }}
+          BAKASU_COMMIT: ${{ steps.build.outputs.bakasu_commit }}
+          SUSFS_VERSION: ${{ steps.build.outputs.susfs_version }}
+          ZIP_SHA256: ${{ steps.build.outputs.zip_sha256 }}
+        run: |
+          KIND="plain"
+          if [ "${{ matrix.susfs }}" = "1" ]; then KIND="susfs"; fi
+          TAG="ksun-${KSU_VERSION}-${KIND}-$(date +%Y%m%d)-g${KERNEL_COMMIT:0:12}-run${{ github.run_number }}"
+          TITLE="KSUN TEST ${KSU_VERSION} (${KIND}) for oscar - ${LOS_BUILD}"
+          NOTES="## What is inside this zip
+
+          | Item | Exact version |
+          |---|---|
+          | Zip file | \`${ZIP_NAME}\` |
+          | SHA256 | \`${ZIP_SHA256}\` |
+          | LineageOS build it matches | \`${LOS_BUILD}\` |
+          | Kernel | \`${KERNEL_RELEASE}\` |
+          | Kernel commit | \`${KERNEL_COMMIT}\` |
+          | KSUN version | \`${KSU_VERSION}\` |
+          | KSUN commit | \`${BAKASU_COMMIT}\` |
+          | SUSFS | \`${SUSFS_VERSION}\` |
+          | Manager app | Must match BakaSU \`${KSU_VERSION}\` (update after flashing): https://github.com/Baka-SU/BakaSU/releases |
+          | Builder commit | \`${{ github.sha }}\` |
+
+          **Before flashing:** on the phone, Settings -> About phone ->
+          LineageOS version; its date should match the LineageOS build
+          above. Keep a rescue BakaSU zip ready before flashing
+          if SUSFS/BRENE uname spoofing is on. Back up Boot in
+          OrangeFox first. Built with AI help - read the README
+          warning and understand the risk before using."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Re-run of the same run number: replace assets AND notes,
+            # so the SHA256 in the notes always matches the zip.
+            gh release upload "$TAG" "out/$ZIP_NAME" "out/$ZIP_NAME.sha256" out/BUILD-INFO.txt --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" "out/$ZIP_NAME" "out/$ZIP_NAME.sha256" out/BUILD-INFO.txt \
+              --title "$TITLE" --notes "$NOTES"
+          fi
+          echo "Release published: $TAG" >> "$GITHUB_STEP_SUMMARY"
