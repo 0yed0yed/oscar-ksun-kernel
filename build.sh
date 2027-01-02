@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-BAKASU_PINNED_REF="11c5ff88ed5da6dde1ffef055335352a37c36ae6"  # KSUN v3.5.0 (matches latest manager); needs pgtable.h compat patch below for 5.4
+BAKASU_PINNED_REF="be141d05d03f37f67ae1505dbbe56cadbfcad130"  # KSUN v3.0.0 tag commit; v3.5.0 needs 5.10+ fsnotify APIs, v3.0.0 builds on 5.4
 BAKASU_VERSION_MODE="${BAKASU_VERSION_MODE:-pinned}"
 BAKASU_REF="${BAKASU_REF:-}"
 
