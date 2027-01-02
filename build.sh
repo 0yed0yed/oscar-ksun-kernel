@@ -232,6 +232,33 @@ else:
     print("WARN: add_filename_trans definition not found, skipping")
 PYEOF2
   echo "5.4 compat patch 4 applied (add_filename_trans stub for <5.9)"
+# KSUN v3.0 rules.c uses selinux_state.policy (6.7+); 5.4 has selinux_state.ss->policydb.
+if [ -f bakasu/kernel/selinux/rules.c ]; then
+  python3 - <<'PYEOF2'
+import pathlib
+f = pathlib.Path("bakasu/kernel/selinux/rules.c"); t = f.read_text()
+old = """static struct policydb *get_policydb(void)
+{
+    struct policydb *db;
+    struct selinux_policy *policy = selinux_state.policy;
+    db = &policy->policydb;
+    return db;
+}"""
+new = """static struct policydb *get_policydb(void)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0)
+    struct selinux_policy *policy = selinux_state.policy;
+    return &policy->policydb;
+#else
+    return &selinux_state.ss->policydb;
+#endif
+}"""
+assert old in t, "get_policydb pattern not found"
+f.write_text(t.replace(old, new, 1))
+print("get_policydb patched for 5.4 ss->policydb")
+PYEOF2
+  echo "5.4 compat patch 5 applied (rules.c selinux_state.ss->policydb)"
+fi
 fi
 fi
 
