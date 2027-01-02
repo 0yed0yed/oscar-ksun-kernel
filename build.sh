@@ -182,6 +182,11 @@ echo "KSUN version code (manager must match): $KSU_VERSION"
 [ -f bakasu/kernel/feature/sucompat.c ] && sed -i '/#include <linux\/pgtable.h>/d' bakasu/kernel/feature/sucompat.c || true
 grep -q "linux/pgtable.h" bakasu/kernel/feature/sucompat.c && { echo "ERROR: pgtable compat patch did not apply"; exit 1; } || true
 echo "5.4 compat patch applied (removed linux/pgtable.h from sucompat.c)"
+# KSUN v3.0 uses TWA_RESUME (5.10+ enum); 5.4 task_work_add() takes bool notify instead.
+grep -rl "TWA_RESUME" bakasu/kernel/ 2>/dev/null | while read -r f; do sed -i 's/TWA_RESUME/true/g' "$f"; done || true
+# put_task_struct lives in <linux/sched/task.h> on 5.4
+grep -q "sched/task.h" bakasu/kernel/allowlist.c || sed -i 's|#include <linux/task_work.h>|#include <linux/task_work.h>\n#include <linux/sched/task.h>|' bakasu/kernel/allowlist.c || true
+echo "5.4 compat patch 2 applied (TWA_RESUME -> true, sched/task.h include)"
 
 # ---------------------------------------------------------------------
 if [ "$SUSFS" = 1 ]; then
