@@ -179,7 +179,7 @@ echo "KSUN commit: $BAKASU_COMMIT"
 echo "KSUN version code (manager must match): $KSU_VERSION"
 # --- oscar 5.4 compat: KSUN v3.5 includes <linux/pgtable.h> (added in 5.10+).
 # sucompat.c uses no pgtable macros, so the include can be safely dropped on 5.4.
-sed -i '/#include <linux\/pgtable.h>/d' bakasu/kernel/feature/sucompat.c
+[ -f bakasu/kernel/feature/sucompat.c ] && sed -i '/#include <linux\/pgtable.h>/d' bakasu/kernel/feature/sucompat.c || true
 grep -q "linux/pgtable.h" bakasu/kernel/feature/sucompat.c && { echo "ERROR: pgtable compat patch did not apply"; exit 1; } || true
 echo "5.4 compat patch applied (removed linux/pgtable.h from sucompat.c)"
 
