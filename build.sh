@@ -267,15 +267,7 @@ if [ -f bakasu/kernel/kernel_umount.c ]; then
   python3 - <<'PYEOF2'
 import pathlib
 f = pathlib.Path("bakasu/kernel/kernel_umount.c"); t = f.read_text()
-old = """extern int path_umount(struct path *path, int flags);
-
-static void ksu_umount_mnt(struct path *path, int flags)
-{
-	int err = path_umount(path, flags);
-	if (err) {
-		pr_info("umount %s failed: %d\n", path->dentry->d_iname, err);
-	}
-}"""
+old = "extern int path_umount(struct path *path, int flags);"
 new = """#include <linux/version.h>
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
 extern int path_umount(struct path *path, int flags);
@@ -284,15 +276,7 @@ static int path_umount(struct path *path, int flags)
 {
 	return -ENOSYS;
 }
-#endif
-
-static void ksu_umount_mnt(struct path *path, int flags)
-{
-	int err = path_umount(path, flags);
-	if (err) {
-		pr_info("umount %s failed: %d\n", path->dentry->d_iname, err);
-	}
-}"""
+#endif"""
 assert old in t, "kernel_umount pattern not found"
 f.write_text(t.replace(old, new, 1))
 print("path_umount stubbed for <5.9")
