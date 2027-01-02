@@ -186,6 +186,25 @@ grep -rl "TWA_RESUME" bakasu/kernel/ 2>/dev/null | while read -r f; do sed -i 's
 # put_task_struct lives in <linux/sched/task.h> on 5.4
 grep -q "sched/task.h" bakasu/kernel/allowlist.c || sed -i 's|#include <linux/task_work.h>|#include <linux/task_work.h>\n#include <linux/sched/task.h>|' bakasu/kernel/allowlist.c || true
 echo "5.4 compat patch 2 applied (TWA_RESUME -> true, sched/task.h include)"
+# KSUN v3.0 pkg_observer uses 6.x fsnotify_ops.handle_inode_event; 5.4 uses handle_event
+# with signature (group, inode, mask, data, data_type, file_name, cookie, iter_info).
+if [ -f bakasu/kernel/pkg_observer.c ]; then
+  python3 - <<'PYEOF2'
+import pathlib, re
+f = pathlib.Path("bakasu/kernel/pkg_observer.c"); t = f.read_text()
+t = t.replace("""static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask,
+				  struct inode *inode, struct inode *dir,
+				  const struct qstr *file_name, u32 cookie)""",
+"""static int ksu_handle_inode_event(struct fsnotify_group *group, struct inode *inode,
+				  u32 mask, const void *data, int data_type,
+				  const struct qstr *file_name, u32 cookie,
+				  struct fsnotify_iter_info *iter_info)""")
+t = t.replace(".handle_inode_event = ksu_handle_inode_event,", ".handle_event = ksu_handle_inode_event,")
+f.write_text(t)
+PYEOF2
+  grep -q "handle_inode_event =" bakasu/kernel/pkg_observer.c && { echo "ERROR: fsnotify compat patch did not apply"; exit 1; } || true
+  echo "5.4 compat patch 3 applied (pkg_observer fsnotify handle_event)"
+fi
 
 # ---------------------------------------------------------------------
 if [ "$SUSFS" = 1 ]; then
