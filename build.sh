@@ -261,6 +261,44 @@ PYEOF2
 fi
 fi
 fi
+# KSUN v3.0 kernel_umount.c calls path_umount() (exported only on GKI 5.10+).
+# 5.4 LineageOS kernel has no path_umount; stub it like older KSUN did on non-GKI.
+if [ -f bakasu/kernel/kernel_umount.c ]; then
+  python3 - <<'PYEOF2'
+import pathlib
+f = pathlib.Path("bakasu/kernel/kernel_umount.c"); t = f.read_text()
+old = """extern int path_umount(struct path *path, int flags);
+
+static void ksu_umount_mnt(struct path *path, int flags)
+{
+	int err = path_umount(path, flags);
+	if (err) {
+		pr_info("umount %s failed: %d\n", path->dentry->d_iname, err);
+	}
+}"""
+new = """#include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
+extern int path_umount(struct path *path, int flags);
+#else
+static int path_umount(struct path *path, int flags)
+{
+	return -ENOSYS;
+}
+#endif
+
+static void ksu_umount_mnt(struct path *path, int flags)
+{
+	int err = path_umount(path, flags);
+	if (err) {
+		pr_info("umount %s failed: %d\n", path->dentry->d_iname, err);
+	}
+}"""
+assert old in t, "kernel_umount pattern not found"
+f.write_text(t.replace(old, new, 1))
+print("path_umount stubbed for <5.9")
+PYEOF2
+  echo "5.4 compat patch 6 applied (path_umount stub for <5.9)"
+fi
 
 # ---------------------------------------------------------------------
 if [ "$SUSFS" = 1 ]; then
