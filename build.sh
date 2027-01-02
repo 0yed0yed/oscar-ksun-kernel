@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-BAKASU_PINNED_REF="2241696498ce9dd742ce80b52c3ed6cca26e03ea"  # KSUN v1.0.9-era, last with 5.4 support (used by frpunlocking oscar kernel)
+BAKASU_PINNED_REF="11c5ff88ed5da6dde1ffef055335352a37c36ae6"  # KSUN v3.5.0 (matches latest manager); needs pgtable.h compat patch below for 5.4
 BAKASU_VERSION_MODE="${BAKASU_VERSION_MODE:-pinned}"
 BAKASU_REF="${BAKASU_REF:-}"
 
@@ -177,6 +177,11 @@ BAKASU_COMMIT="$(git -C bakasu rev-parse HEAD)"
 KSU_VERSION=$((30000 + $(git -C bakasu rev-list --count HEAD) + 700))
 echo "KSUN commit: $BAKASU_COMMIT"
 echo "KSUN version code (manager must match): $KSU_VERSION"
+# --- oscar 5.4 compat: KSUN v3.5 includes <linux/pgtable.h> (added in 5.10+).
+# sucompat.c uses no pgtable macros, so the include can be safely dropped on 5.4.
+sed -i '/#include <linux\/pgtable.h>/d' bakasu/kernel/feature/sucompat.c
+grep -q "linux/pgtable.h" bakasu/kernel/feature/sucompat.c && { echo "ERROR: pgtable compat patch did not apply"; exit 1; } || true
+echo "5.4 compat patch applied (removed linux/pgtable.h from sucompat.c)"
 
 # ---------------------------------------------------------------------
 if [ "$SUSFS" = 1 ]; then
