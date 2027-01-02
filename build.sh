@@ -204,6 +204,28 @@ f.write_text(t)
 PYEOF2
   grep -q "handle_inode_event =" bakasu/kernel/pkg_observer.c && { echo "ERROR: fsnotify compat patch did not apply"; exit 1; } || true
   echo "5.4 compat patch 3 applied (pkg_observer fsnotify handle_event)"
+# KSUN v3.0 add_filename_trans() uses 5.9+ policydb filename-trans hash API.
+# On 5.4, stub it out (filename transitions are not critical for su domain setup).
+if [ -f bakasu/kernel/selinux/sepolicy.c ]; then
+  python3 - <<'PYEOF2'
+import pathlib, re
+f = pathlib.Path("bakasu/kernel/selinux/sepolicy.c"); t = f.read_text()
+m = re.search(r"(static bool add_filename_trans\(struct policydb \*db, const char \*s,.*?^\}\n)", t, re.S | re.M)
+if m:
+    orig = m.group(1)
+    stub = orig.replace("{", "{\n#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)\n    return false;\n#else", 1)
+    # close the #else branch right before the final closing brace of the function
+    stub = stub.rstrip()
+    assert stub.endswith("}")
+    stub = stub[:-1] + "#endif\n    return false;\n}\n"
+    t = t.replace(orig, stub, 1)
+    f.write_text(t)
+    print("add_filename_trans stubbed for <5.9")
+else:
+    print("WARN: add_filename_trans not found, skipping")
+PYEOF2
+  echo "5.4 compat patch 4 applied (add_filename_trans stub for <5.9)"
+fi
 fi
 
 # ---------------------------------------------------------------------
