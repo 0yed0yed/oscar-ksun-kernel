@@ -210,19 +210,26 @@ if [ -f bakasu/kernel/selinux/sepolicy.c ]; then
   python3 - <<'PYEOF2'
 import pathlib, re
 f = pathlib.Path("bakasu/kernel/selinux/sepolicy.c"); t = f.read_text()
-m = re.search(r"(static bool add_filename_trans\(struct policydb \*db, const char \*s,.*?^\}\n)", t, re.S | re.M)
-if m:
-    orig = m.group(1)
+idx = [mm.start() for mm in re.finditer(r"static bool add_filename_trans\(struct policydb \*db, const char \*s,", t)]
+orig = None
+for start in idx:
+    endm = re.search(r"^\}\n", t[start:], re.M)
+    if not endm:
+        continue
+    cand = t[start:start + endm.end()]
+    if "filename_trans_key" in cand and "{" in cand[:250]:
+        orig = cand
+        break
+if orig:
     stub = orig.replace("{", "{\n#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)\n    return false;\n#else", 1)
-    # close the #else branch right before the final closing brace of the function
     stub = stub.rstrip()
     assert stub.endswith("}")
     stub = stub[:-1] + "#endif\n    return false;\n}\n"
     t = t.replace(orig, stub, 1)
     f.write_text(t)
-    print("add_filename_trans stubbed for <5.9")
+    print("add_filename_trans (definition) stubbed for <5.9")
 else:
-    print("WARN: add_filename_trans not found, skipping")
+    print("WARN: add_filename_trans definition not found, skipping")
 PYEOF2
   echo "5.4 compat patch 4 applied (add_filename_trans stub for <5.9)"
 fi
